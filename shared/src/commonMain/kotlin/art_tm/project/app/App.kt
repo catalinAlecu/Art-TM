@@ -4,22 +4,31 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import coil3.compose.AsyncImage
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -29,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -53,12 +63,20 @@ private sealed interface ArtworkDetailsState {
     data class Success(val artwork: ArtworkDetailDto) : ArtworkDetailsState
 }
 
+private enum class AppTab {
+    Home,
+    Map,
+    Favorites
+}
+
 @Composable
 fun App() {
     var state by remember { mutableStateOf<NearbyArtworksState>(NearbyArtworksState.Loading) }
     var selectedArtwork by remember { mutableStateOf<NearbyArtworkDto?>(null) }
     var detailsState by remember { mutableStateOf<ArtworkDetailsState>(ArtworkDetailsState.Loading) }
     var galleryImagePaths by remember { mutableStateOf<List<String>>(emptyList()) }
+    var selectedTab by remember { mutableStateOf(AppTab.Home) }
+    var favoriteIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     val retryRequests = remember { Channel<Unit>(Channel.CONFLATED) }
     val repository = remember {
         ArtworksRepository(
@@ -105,24 +123,18 @@ fun App() {
     }
 
     MaterialTheme {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .safeDrawingPadding()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = MaterialTheme.colorScheme.surface
         ) {
             val selected = selectedArtwork
             if (selected == null) {
-                Text(
-                    text = "Lucrări în apropiere",
-                    style = MaterialTheme.typography.headlineSmall
-                )
-
                 when (val currentState = state) {
                     NearbyArtworksState.Loading -> {
                         Box(
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .safeDrawingPadding(),
                             contentAlignment = Alignment.Center
                         ) {
                             CircularProgressIndicator()
@@ -131,76 +143,406 @@ fun App() {
 
                     is NearbyArtworksState.Error -> {
                         Column(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .safeDrawingPadding()
+                                .padding(24.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
+                            Spacer(modifier = Modifier.weight(1f))
                             Text(currentState.message)
                             Button(onClick = { retryRequests.trySend(Unit) }) {
                                 Text("Reîncearcă")
                             }
+                            Spacer(modifier = Modifier.weight(1f))
                         }
                     }
 
                     is NearbyArtworksState.Success -> {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(vertical = 4.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            items(currentState.artworks, key = { it.id }) { artwork ->
-                                Card(
-                                    onClick = { selectedArtwork = artwork },
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Column {
-                                        repository.imageUrl(artwork.coverImagePath)?.let { url ->
-                                            AsyncImage(
-                                                model = url,
-                                                contentDescription = artwork.title,
-                                                contentScale = ContentScale.Crop,
-                                                alignment = Alignment.TopCenter,
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .height(180.dp)
-                                            )
-                                        }
-                                        Column(
-                                            modifier = Modifier.padding(16.dp),
-                                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                                        ) {
-                                            Text(
-                                                text = artwork.title,
-                                                style = MaterialTheme.typography.titleMedium
-                                            )
-                                            Text(
-                                                text = "Artist: ${artwork.artist ?: "—"}",
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            Text(
-                                                text = "Adresă: ${artwork.address ?: "—"}",
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            Text("Distanță: ${formatDistance(artwork.distanceMeters)}")
-                                        }
+                        when (selectedTab) {
+                            AppTab.Home -> HomeScreen(
+                                artworks = currentState.artworks,
+                                repository = repository,
+                                favoriteIds = favoriteIds,
+                                onArtworkSelected = { selectedArtwork = it },
+                                onFavoriteChanged = { artworkId, isFavorite ->
+                                    favoriteIds = if (isFavorite) {
+                                        favoriteIds + artworkId
+                                    } else {
+                                        favoriteIds - artworkId
                                     }
-                                }
-                            }
+                                },
+                                onTabSelected = { selectedTab = it }
+                            )
+                            AppTab.Map -> MapScreen(
+                                artworks = currentState.artworks,
+                                repository = repository,
+                                favoriteIds = favoriteIds,
+                                onArtworkSelected = { selectedArtwork = it },
+                                onFavoriteChanged = { artworkId, isFavorite ->
+                                    favoriteIds = if (isFavorite) {
+                                        favoriteIds + artworkId
+                                    } else {
+                                        favoriteIds - artworkId
+                                    }
+                                },
+                                onTabSelected = { selectedTab = it }
+                            )
+                            AppTab.Favorites -> FavoritesScreen(
+                                artworks = currentState.artworks.filter { it.id in favoriteIds },
+                                repository = repository,
+                                favoriteIds = favoriteIds,
+                                onArtworkSelected = { selectedArtwork = it },
+                                onFavoriteChanged = { artworkId, isFavorite ->
+                                    favoriteIds = if (isFavorite) {
+                                        favoriteIds + artworkId
+                                    } else {
+                                        favoriteIds - artworkId
+                                    }
+                                },
+                                onTabSelected = { selectedTab = it }
+                            )
                         }
                     }
                 }
             } else {
-                ArtworkDetailsScreen(
-                    selectedArtwork = selected,
-                    detailsState = detailsState,
-                    imageUrls = (listOfNotNull(selected.coverImagePath) + galleryImagePaths)
-                        .distinct()
-                        .mapNotNull(repository::imageUrl),
-                    onBack = { selectedArtwork = null }
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .safeDrawingPadding()
+                        .padding(horizontal = 16.dp)
+                ) {
+                    ArtworkDetailsScreen(
+                        selectedArtwork = selected,
+                        detailsState = detailsState,
+                        imageUrls = (listOfNotNull(selected.coverImagePath) + galleryImagePaths)
+                            .distinct()
+                            .mapNotNull(repository::imageUrl),
+                        isFavorite = selected.id in favoriteIds,
+                        onBack = { selectedArtwork = null },
+                        onFavoriteChanged = { artworkId, isFavorite ->
+                            favoriteIds = if (isFavorite) {
+                                favoriteIds + artworkId
+                            } else {
+                                favoriteIds - artworkId
+                            }
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeScreen(
+    artworks: List<NearbyArtworkDto>,
+    repository: ArtworksRepository,
+    favoriteIds: Set<String>,
+    onArtworkSelected: (NearbyArtworkDto) -> Unit,
+    onFavoriteChanged: (String, Boolean) -> Unit,
+    onTabSelected: (AppTab) -> Unit
+) {
+    var searchQuery by remember { mutableStateOf("") }
+    val filteredArtworks = artworks.filter { artwork ->
+        searchQuery.isBlank() ||
+            artwork.title.contains(searchQuery, ignoreCase = true) ||
+            (artwork.artist?.contains(searchQuery, ignoreCase = true) == true)
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .safeDrawingPadding()
+    ) {
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(
+                start = 20.dp,
+                end = 20.dp,
+                top = 20.dp,
+                bottom = 16.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text(
+                            text = "Bună!",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = "Descoperă arta locală",
+                            style = MaterialTheme.typography.headlineSmall
+                        )
+                    }
+                    Surface(
+                        modifier = Modifier
+                            .width(44.dp)
+                            .height(44.dp),
+                        shape = RoundedCornerShape(22.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer
+                    ) {}
+                }
+            }
+
+            item {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = { Text("Caută o operă sau artist") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp)
                 )
             }
+
+            if (filteredArtworks.isNotEmpty()) {
+                item {
+                    Text(
+                        text = "În apropiere",
+                        style = MaterialTheme.typography.titleLarge
+                    )
+                }
+
+                item {
+                    val featured = filteredArtworks.first()
+                    FeaturedArtworkCard(
+                        artwork = featured,
+                        repository = repository,
+                        isFavorite = featured.id in favoriteIds,
+                        onClick = { onArtworkSelected(featured) },
+                        onFavoriteChanged = onFavoriteChanged
+                    )
+                }
+
+                item {
+                    Text(
+                        text = "Explorează",
+                        style = MaterialTheme.typography.titleLarge
+                    )
+                }
+
+                items(filteredArtworks, key = { it.id }) { artwork ->
+                    ArtworkListCard(
+                        artwork = artwork,
+                        repository = repository,
+                        isFavorite = artwork.id in favoriteIds,
+                        onClick = { onArtworkSelected(artwork) },
+                        onFavoriteChanged = onFavoriteChanged
+                    )
+                }
+            } else {
+                item {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 48.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "Nicio operă găsită",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Text("Încearcă alt nume sau categorie.")
+                    }
+                }
+            }
+        }
+
+        BottomNavigation(
+            selectedTab = AppTab.Home,
+            onTabSelected = onTabSelected
+        )
+    }
+}
+
+@Composable
+private fun FeaturedArtworkCard(
+    artwork: NearbyArtworkDto,
+    repository: ArtworksRepository,
+    isFavorite: Boolean,
+    onClick: () -> Unit,
+    onFavoriteChanged: (String, Boolean) -> Unit
+) {
+    Card(
+        onClick = onClick,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(260.dp),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant
+        )
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            repository.imageUrl(artwork.coverImagePath)?.let { url ->
+                AsyncImage(
+                    model = url,
+                    contentDescription = artwork.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(12.dp),
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                    Row(
+                        modifier = Modifier.width(260.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = artwork.title,
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${artwork.artist ?: "Artist necunoscut"} · ${formatDistance(artwork.distanceMeters)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        TextButton(onClick = {
+                            onFavoriteChanged(artwork.id, !isFavorite)
+                        }) {
+                            Text(if (isFavorite) "♥" else "♡")
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ArtworkListCard(
+    artwork: NearbyArtworkDto,
+    repository: ArtworksRepository,
+    isFavorite: Boolean,
+    onClick: () -> Unit,
+    onFavoriteChanged: (String, Boolean) -> Unit
+) {
+    Card(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+        )
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(112.dp)
+                .padding(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            repository.imageUrl(artwork.coverImagePath)?.let { url ->
+                AsyncImage(
+                    model = url,
+                    contentDescription = artwork.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .width(96.dp)
+                        .height(96.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                )
+            } ?: Box(
+                modifier = Modifier
+                    .width(96.dp)
+                    .height(96.dp)
+                    .clip(RoundedCornerShape(12.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("ART")
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Text(
+                    text = artwork.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = artwork.artist ?: "Artist necunoscut",
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = formatDistance(artwork.distanceMeters),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+
+            TextButton(onClick = {
+                onFavoriteChanged(artwork.id, !isFavorite)
+            }) {
+                Text(if (isFavorite) "♥" else "♡")
+            }
+        }
+    }
+}
+
+@Composable
+private fun BottomNavigation(
+    selectedTab: AppTab,
+    onTabSelected: (AppTab) -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(72.dp),
+        tonalElevation = 3.dp
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 24.dp),
+            horizontalArrangement = Arrangement.SpaceAround,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Acasă",
+                color = if (selectedTab == AppTab.Home) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.clickable { onTabSelected(AppTab.Home) }
+            )
+            Text(
+                text = "Hartă",
+                color = if (selectedTab == AppTab.Map) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.clickable { onTabSelected(AppTab.Map) }
+            )
+            Text(
+                text = "Favorite",
+                color = if (selectedTab == AppTab.Favorites) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.clickable { onTabSelected(AppTab.Favorites) }
+            )
         }
     }
 }
@@ -210,7 +552,9 @@ private fun ArtworkDetailsScreen(
     selectedArtwork: NearbyArtworkDto,
     detailsState: ArtworkDetailsState,
     imageUrls: List<String>,
-    onBack: () -> Unit
+    isFavorite: Boolean,
+    onBack: () -> Unit,
+    onFavoriteChanged: (String, Boolean) -> Unit
 ) {
     val pagerState = rememberPagerState(pageCount = { imageUrls.size })
 
@@ -224,8 +568,19 @@ private fun ArtworkDetailsScreen(
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Button(onClick = onBack) {
-            Text("Înapoi")
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Button(onClick = onBack) {
+                Text("Înapoi")
+            }
+            TextButton(onClick = {
+                onFavoriteChanged(selectedArtwork.id, !isFavorite)
+            }) {
+                Text(if (isFavorite) "♥ Favorite" else "♡ Adaugă la favorite")
+            }
         }
 
         if (imageUrls.isNotEmpty()) {
@@ -262,6 +617,143 @@ private fun ArtworkDetailsScreen(
                 Text(artwork.description ?: "Descriere indisponibilă.")
             }
         }
+    }
+}
+
+@Composable
+private fun MapScreen(
+    artworks: List<NearbyArtworkDto>,
+    repository: ArtworksRepository,
+    favoriteIds: Set<String>,
+    onArtworkSelected: (NearbyArtworkDto) -> Unit,
+    onFavoriteChanged: (String, Boolean) -> Unit,
+    onTabSelected: (AppTab) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .safeDrawingPadding()
+    ) {
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(
+                start = 20.dp,
+                end = 20.dp,
+                top = 20.dp,
+                bottom = 16.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                Text(
+                    text = "Hartă",
+                    style = MaterialTheme.typography.headlineSmall
+                )
+            }
+            item {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(220.dp),
+                    shape = RoundedCornerShape(24.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer
+                ) {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "${artworks.size} opere în zona ta",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                    }
+                }
+            }
+            item {
+                Text(
+                    text = "Cele mai apropiate",
+                    style = MaterialTheme.typography.titleLarge
+                )
+            }
+            items(artworks.sortedBy { it.distanceMeters }, key = { it.id }) { artwork ->
+                ArtworkListCard(
+                    artwork = artwork,
+                    repository = repository,
+                    isFavorite = artwork.id in favoriteIds,
+                    onClick = { onArtworkSelected(artwork) },
+                    onFavoriteChanged = onFavoriteChanged
+                )
+            }
+        }
+        BottomNavigation(
+            selectedTab = AppTab.Map,
+            onTabSelected = onTabSelected
+        )
+    }
+}
+
+@Composable
+private fun FavoritesScreen(
+    artworks: List<NearbyArtworkDto>,
+    repository: ArtworksRepository,
+    favoriteIds: Set<String>,
+    onArtworkSelected: (NearbyArtworkDto) -> Unit,
+    onFavoriteChanged: (String, Boolean) -> Unit,
+    onTabSelected: (AppTab) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .safeDrawingPadding()
+    ) {
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            contentPadding = PaddingValues(
+                start = 20.dp,
+                end = 20.dp,
+                top = 20.dp,
+                bottom = 16.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            item {
+                Text(
+                    text = "Favorite",
+                    style = MaterialTheme.typography.headlineSmall
+                )
+            }
+            if (artworks.isEmpty()) {
+                item {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 48.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "Nu ai favorite încă",
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Text("Deschide o operă și apasă „Adaugă la favorite”.")
+                    }
+                }
+            } else {
+                items(artworks, key = { it.id }) { artwork ->
+                    ArtworkListCard(
+                        artwork = artwork,
+                        repository = repository,
+                        isFavorite = artwork.id in favoriteIds,
+                        onClick = { onArtworkSelected(artwork) },
+                        onFavoriteChanged = onFavoriteChanged
+                    )
+                }
+            }
+        }
+        BottomNavigation(
+            selectedTab = AppTab.Favorites,
+            onTabSelected = onTabSelected
+        )
     }
 }
 
