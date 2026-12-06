@@ -88,6 +88,8 @@ kotlin {
             implementation("io.ktor:ktor-client-darwin:3.1.1")
         }
         commonMain.dependencies {
+            implementation("io.coil-kt.coil3:coil-compose:3.1.0")
+            implementation("io.coil-kt.coil3:coil-network-ktor3:3.1.0")
             implementation(libs.compose.runtime)
             implementation(libs.compose.foundation)
             implementation(libs.compose.material3)
