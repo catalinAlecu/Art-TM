@@ -2,6 +2,7 @@
 .kotlin
 .gradle
 **/build/
+__pycache__/
 xcuserdata
 !src/**/build/
 local.properties
@@ -18,3 +19,8 @@ captures
 **/xcshareddata/WorkspaceSettings.xcsettings
 node_modules/
 .vscode/
+.env
+.env.*
+!.env.example
+data/
+.github/copilot-instructions.md

@@ -3,6 +3,7 @@ package art_tm.project.app.data.remote
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.postgrest
+import io.github.jan.supabase.postgrest.query.Columns
 import io.github.jan.supabase.postgrest.query.Order
 import io.github.jan.supabase.postgrest.rpc
 import io.github.jan.supabase.storage.storage
@@ -55,4 +56,13 @@ class ArtworksRepository(
 
         return artwork to images
     }
+
+    suspend fun getArtworkImagePaths(artworkId: String): List<String> =
+        supabase.from("artwork_images")
+            .select(columns = Columns.list("image_path", "sort_order")) {
+                filter { eq("artwork_id", artworkId) }
+                order(column = "sort_order", order = Order.ASCENDING)
+            }
+            .decodeList<ArtworkImagePathDto>()
+            .map { it.imagePath }
 }

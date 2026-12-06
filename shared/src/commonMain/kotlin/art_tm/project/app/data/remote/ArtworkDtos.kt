@@ -44,6 +44,12 @@ data class ArtworkImageDto(
 )
 
 @Serializable
+data class ArtworkImagePathDto(
+    @SerialName("image_path") val imagePath: String,
+    @SerialName("sort_order") val sortOrder: Int
+)
+
+@Serializable
 data class ArtworkDetailDto(
     val id: String,
     val collections: List<String> = emptyList(),

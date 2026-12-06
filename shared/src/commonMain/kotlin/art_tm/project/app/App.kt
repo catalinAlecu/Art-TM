@@ -13,6 +13,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
@@ -56,6 +58,7 @@ fun App() {
     var state by remember { mutableStateOf<NearbyArtworksState>(NearbyArtworksState.Loading) }
     var selectedArtwork by remember { mutableStateOf<NearbyArtworkDto?>(null) }
     var detailsState by remember { mutableStateOf<ArtworkDetailsState>(ArtworkDetailsState.Loading) }
+    var galleryImagePaths by remember { mutableStateOf<List<String>>(emptyList()) }
     val retryRequests = remember { Channel<Unit>(Channel.CONFLATED) }
     val repository = remember {
         ArtworksRepository(
@@ -89,8 +92,10 @@ fun App() {
     LaunchedEffect(selectedArtwork?.id) {
         val selectedId = selectedArtwork?.id ?: return@LaunchedEffect
         detailsState = ArtworkDetailsState.Loading
+        galleryImagePaths = emptyList()
         try {
             val artwork = repository.getArtworkDetails(selectedId).first
+            galleryImagePaths = repository.getArtworkImagePaths(selectedId)
             detailsState = ArtworkDetailsState.Success(artwork)
         } catch (e: CancellationException) {
             throw e
@@ -154,6 +159,7 @@ fun App() {
                                                 model = url,
                                                 contentDescription = artwork.title,
                                                 contentScale = ContentScale.Crop,
+                                                alignment = Alignment.TopCenter,
                                                 modifier = Modifier
                                                     .fillMaxWidth()
                                                     .height(180.dp)
@@ -189,7 +195,9 @@ fun App() {
                 ArtworkDetailsScreen(
                     selectedArtwork = selected,
                     detailsState = detailsState,
-                    imageUrl = repository.imageUrl(selected.coverImagePath),
+                    imageUrls = (listOfNotNull(selected.coverImagePath) + galleryImagePaths)
+                        .distinct()
+                        .mapNotNull(repository::imageUrl),
                     onBack = { selectedArtwork = null }
                 )
             }
@@ -201,9 +209,15 @@ fun App() {
 private fun ArtworkDetailsScreen(
     selectedArtwork: NearbyArtworkDto,
     detailsState: ArtworkDetailsState,
-    imageUrl: String?,
+    imageUrls: List<String>,
     onBack: () -> Unit
 ) {
+    val pagerState = rememberPagerState(pageCount = { imageUrls.size })
+
+    LaunchedEffect(selectedArtwork.id) {
+        pagerState.scrollToPage(0)
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -214,15 +228,23 @@ private fun ArtworkDetailsScreen(
             Text("Înapoi")
         }
 
-        if (imageUrl != null) {
-            AsyncImage(
-                model = imageUrl,
-                contentDescription = selectedArtwork.title,
-                contentScale = ContentScale.Crop,
+        if (imageUrls.isNotEmpty()) {
+            HorizontalPager(
+                state = pagerState,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(240.dp)
-            )
+                    .height(320.dp)
+            ) { page ->
+                AsyncImage(
+                    model = imageUrls[page],
+                    contentDescription = selectedArtwork.title,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+            if (imageUrls.size >= 2) {
+                Text("${pagerState.currentPage + 1} / ${imageUrls.size}")
+            }
         }
 
         when (detailsState) {
