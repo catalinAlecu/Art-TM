@@ -6,11 +6,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.background
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -20,14 +26,17 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.material3.TextButton
 import coil3.compose.AsyncImage
 import androidx.compose.runtime.Composable
@@ -40,8 +49,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import art_tm.project.app.data.remote.ArtworkDetailDto
 import art_tm.project.app.data.remote.ArtworksRepository
 import art_tm.project.app.data.remote.NearbyArtworkDto
@@ -122,7 +140,27 @@ fun App() {
         }
     }
 
-    MaterialTheme {
+    val appColorScheme = lightColorScheme(
+        primary = Color(0xFF393E46),
+        onPrimary = Color(0xFFF7F7F7),
+        primaryContainer = Color(0xFF929AAB),
+        onPrimaryContainer = Color(0xFF393E46),
+        secondary = Color(0xFF929AAB),
+        onSecondary = Color(0xFF393E46),
+        secondaryContainer = Color(0xFFEEEEEE),
+        onSecondaryContainer = Color(0xFF393E46),
+        tertiary = Color(0xFF929AAB),
+        onTertiary = Color(0xFFF7F7F7),
+        background = Color(0xFFF7F7F7),
+        onBackground = Color(0xFF393E46),
+        surface = Color(0xFFF7F7F7),
+        onSurface = Color(0xFF393E46),
+        surfaceVariant = Color(0xFFEEEEEE),
+        onSurfaceVariant = Color(0xFF393E46),
+        outline = Color(0xFF929AAB)
+    )
+
+    MaterialTheme(colorScheme = appColorScheme) {
         Surface(
             modifier = Modifier.fillMaxSize(),
             color = MaterialTheme.colorScheme.surface
@@ -207,29 +245,22 @@ fun App() {
                     }
                 }
             } else {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .safeDrawingPadding()
-                        .padding(horizontal = 16.dp)
-                ) {
-                    ArtworkDetailsScreen(
-                        selectedArtwork = selected,
-                        detailsState = detailsState,
-                        imageUrls = (listOfNotNull(selected.coverImagePath) + galleryImagePaths)
-                            .distinct()
-                            .mapNotNull(repository::imageUrl),
-                        isFavorite = selected.id in favoriteIds,
-                        onBack = { selectedArtwork = null },
-                        onFavoriteChanged = { artworkId, isFavorite ->
-                            favoriteIds = if (isFavorite) {
-                                favoriteIds + artworkId
-                            } else {
-                                favoriteIds - artworkId
-                            }
+                ArtworkDetailsScreen(
+                    selectedArtwork = selected,
+                    detailsState = detailsState,
+                    imageUrls = (listOfNotNull(selected.coverImagePath) + galleryImagePaths)
+                        .distinct()
+                        .mapNotNull(repository::imageUrl),
+                    isFavorite = selected.id in favoriteIds,
+                    onBack = { selectedArtwork = null },
+                    onFavoriteChanged = { artworkId, isFavorite ->
+                        favoriteIds = if (isFavorite) {
+                            favoriteIds + artworkId
+                        } else {
+                            favoriteIds - artworkId
                         }
-                    )
-                }
+                    }
+                )
             }
         }
     }
@@ -557,6 +588,7 @@ private fun ArtworkDetailsScreen(
     onFavoriteChanged: (String, Boolean) -> Unit
 ) {
     val pagerState = rememberPagerState(pageCount = { imageUrls.size })
+    var showFullscreenGallery by remember { mutableStateOf(false) }
 
     LaunchedEffect(selectedArtwork.id) {
         pagerState.scrollToPage(0)
@@ -565,58 +597,420 @@ private fun ArtworkDetailsScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .statusBarsPadding()
+            .verticalScroll(rememberScrollState())
+            .background(Color.White)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Button(onClick = onBack) {
-                Text("Înapoi")
-            }
-            TextButton(onClick = {
-                onFavoriteChanged(selectedArtwork.id, !isFavorite)
-            }) {
-                Text(if (isFavorite) "♥ Favorite" else "♡ Adaugă la favorite")
-            }
-        }
-
         if (imageUrls.isNotEmpty()) {
-            HorizontalPager(
-                state = pagerState,
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(320.dp)
-            ) { page ->
-                AsyncImage(
-                    model = imageUrls[page],
-                    contentDescription = selectedArtwork.title,
-                    contentScale = ContentScale.Fit,
+                    .height(460.dp)
+                    .background(Color(0xFF1C1C1E))
+            ) {
+                HorizontalPager(
+                    state = pagerState,
                     modifier = Modifier.fillMaxSize()
+                ) { page ->
+                    AsyncImage(
+                        model = imageUrls[page],
+                        contentDescription = selectedArtwork.title,
+                        contentScale = ContentScale.Crop,
+                        alignment = Alignment.Center,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clickable { showFullscreenGallery = true }
+                    )
+                }
+
+                DetailsActionButtons(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .padding(12.dp),
+                    isFavorite = isFavorite,
+                    onBack = onBack,
+                    onFavoriteClick = {
+                        onFavoriteChanged(selectedArtwork.id, !isFavorite)
+                    }
                 )
+
+                if (imageUrls.size >= 2) {
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 36.dp),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        imageUrls.indices.forEach { page ->
+                            Surface(
+                                modifier = Modifier.size(6.dp),
+                                shape = CircleShape,
+                                color = if (pagerState.currentPage == page) {
+                                    Color.White
+                                } else {
+                                    Color.White.copy(alpha = 0.4f)
+                                }
+                            ) {}
+                        }
+                    }
+                    Surface(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(end = 16.dp, bottom = 36.dp),
+                        shape = RoundedCornerShape(50.dp),
+                        color = Color.Black.copy(alpha = 0.65f)
+                    ) {
+                        Text(
+                            text = "${pagerState.currentPage + 1} / ${imageUrls.size}",
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    }
+                }
             }
-            if (imageUrls.size >= 2) {
-                Text("${pagerState.currentPage + 1} / ${imageUrls.size}")
+        } else {
+            DetailsActionButtons(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(12.dp),
+                isFavorite = isFavorite,
+                onBack = onBack,
+                onFavoriteClick = {
+                    onFavoriteChanged(selectedArtwork.id, !isFavorite)
+                }
+            )
+        }
+
+        if (showFullscreenGallery && imageUrls.isNotEmpty()) {
+            val fullscreenPagerState = rememberPagerState(
+                initialPage = pagerState.currentPage,
+                pageCount = { imageUrls.size }
+            )
+            Dialog(
+                onDismissRequest = { showFullscreenGallery = false },
+                properties = DialogProperties(usePlatformDefaultWidth = false)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black)
+                ) {
+                    HorizontalPager(
+                        state = fullscreenPagerState,
+                        modifier = Modifier.fillMaxSize()
+                    ) { page ->
+                        AsyncImage(
+                            model = imageUrls[page],
+                            contentDescription = selectedArtwork.title,
+                            contentScale = ContentScale.Fit,
+                            alignment = Alignment.Center,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .statusBarsPadding()
+                            .padding(16.dp)
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.5f))
+                            .clickable { showFullscreenGallery = false },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "✕",
+                            color = Color.White,
+                            fontSize = 20.sp
+                        )
+                    }
+                    Text(
+                        text = "${fullscreenPagerState.currentPage + 1} / ${imageUrls.size}",
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .navigationBarsPadding()
+                            .padding(bottom = 24.dp),
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
             }
         }
 
-        when (detailsState) {
-            ArtworkDetailsState.Loading -> CircularProgressIndicator()
-            is ArtworkDetailsState.Error -> Text(detailsState.message)
-            is ArtworkDetailsState.Success -> {
-                val artwork = detailsState.artwork
-                Text(
-                    text = artwork.title,
-                    style = MaterialTheme.typography.headlineSmall
+        val artwork = (detailsState as? ArtworkDetailsState.Success)?.artwork
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .offset(y = if (imageUrls.isNotEmpty()) (-24).dp else 0.dp),
+            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+            color = Color.White
+        ) {
+            Column(
+                modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = artwork?.title ?: selectedArtwork.title,
+                        color = Color(0xFF25282D),
+                        fontSize = 28.sp,
+                        fontWeight = FontWeight.Bold,
+                        lineHeight = 34.sp
+                    )
+                    Text(
+                        text = artwork?.artist ?: selectedArtwork.artist ?: "Artist necunoscut",
+                        color = Color(0xFF737780),
+                        fontSize = 17.sp
+                    )
+                }
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color(0xFFF2F3F5))
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    DetailInfoRow(
+                        icon = DetailInfoIcon.Location,
+                        text = artwork?.address ?: selectedArtwork.address ?: "Adresă indisponibilă"
+                    )
+                    DetailInfoRow(
+                        icon = DetailInfoIcon.Direction,
+                        text = formatDistance(selectedArtwork.distanceMeters)
+                    )
+                }
+
+                HorizontalDivider(
+                    modifier = Modifier.padding(vertical = 2.dp),
+                    color = Color(0xFFE5E6E8)
                 )
-                Text("Artist: ${artwork.artist ?: selectedArtwork.artist ?: "—"}")
-                Text("Adresă: ${artwork.address ?: selectedArtwork.address ?: "—"}")
-                Text("Distanță: ${formatDistance(selectedArtwork.distanceMeters)}")
-                Text(artwork.description ?: "Descriere indisponibilă.")
+
+                Text(
+                    text = "Despre lucrare",
+                    color = Color(0xFF737780),
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium
+                )
+                when (detailsState) {
+                    ArtworkDetailsState.Loading -> CircularProgressIndicator()
+                    is ArtworkDetailsState.Error -> Text(
+                        text = detailsState.message,
+                        color = Color(0xFF393E46),
+                        fontSize = 16.sp,
+                        lineHeight = 24.sp
+                    )
+                    is ArtworkDetailsState.Success -> Text(
+                        text = detailsState.artwork.description ?: "Descriere indisponibilă.",
+                        color = Color(0xFF393E46),
+                        fontSize = 16.sp,
+                        lineHeight = 24.sp
+                    )
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun DetailsActionButtons(
+    modifier: Modifier = Modifier,
+    isFavorite: Boolean,
+    onBack: () -> Unit,
+    onFavoriteClick: () -> Unit
+) {
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(Color.Black.copy(alpha = 0.5f))
+                .clickable { onBack() },
+            contentAlignment = Alignment.Center
+        ) {
+            Canvas(modifier = Modifier.size(18.dp)) {
+                val strokeWidth = 2.dp.toPx()
+                drawLine(
+                    color = Color.White,
+                    start = Offset(size.width * 0.88f, size.height * 0.5f),
+                    end = Offset(size.width * 0.16f, size.height * 0.5f),
+                    strokeWidth = strokeWidth,
+                    cap = StrokeCap.Round
+                )
+                drawLine(
+                    color = Color.White,
+                    start = Offset(size.width * 0.16f, size.height * 0.5f),
+                    end = Offset(size.width * 0.48f, size.height * 0.18f),
+                    strokeWidth = strokeWidth,
+                    cap = StrokeCap.Round
+                )
+                drawLine(
+                    color = Color.White,
+                    start = Offset(size.width * 0.16f, size.height * 0.5f),
+                    end = Offset(size.width * 0.48f, size.height * 0.82f),
+                    strokeWidth = strokeWidth,
+                    cap = StrokeCap.Round
+                )
+            }
+        }
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(Color.Black.copy(alpha = 0.5f))
+                .clickable { onFavoriteClick() },
+            contentAlignment = Alignment.Center
+        ) {
+            Canvas(modifier = Modifier.size(18.dp)) {
+                val heart = Path().apply {
+                    moveTo(size.width * 0.5f, size.height * 0.88f)
+                    cubicTo(
+                        size.width * 0.4f, size.height * 0.79f,
+                        size.width * 0.08f, size.height * 0.54f,
+                        size.width * 0.08f, size.height * 0.32f
+                    )
+                    cubicTo(
+                        size.width * 0.08f, size.height * 0.03f,
+                        size.width * 0.39f, size.height * 0.02f,
+                        size.width * 0.5f, size.height * 0.27f
+                    )
+                    cubicTo(
+                        size.width * 0.61f, size.height * 0.02f,
+                        size.width * 0.92f, size.height * 0.03f,
+                        size.width * 0.92f, size.height * 0.32f
+                    )
+                    cubicTo(
+                        size.width * 0.92f, size.height * 0.54f,
+                        size.width * 0.6f, size.height * 0.79f,
+                        size.width * 0.5f, size.height * 0.88f
+                    )
+                    close()
+                }
+                val heartColor = if (isFavorite) Color(0xFFFF4B5C) else Color.White
+                if (isFavorite) {
+                    drawPath(path = heart, color = heartColor)
+                } else {
+                    drawPath(
+                        path = heart,
+                        color = heartColor,
+                        style = Stroke(width = 2.dp.toPx())
+                    )
+                }
+            }
+        }
+    }
+}
+
+private enum class DetailInfoIcon {
+    Location,
+    Direction
+}
+
+@Composable
+private fun DetailInfoRow(
+    icon: DetailInfoIcon,
+    text: String
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Canvas(modifier = Modifier.size(20.dp)) {
+            val color = Color(0xFF393E46)
+            val strokeWidth = 1.8.dp.toPx()
+            if (icon == DetailInfoIcon.Location) {
+                val pin = Path().apply {
+                    moveTo(size.width * 0.5f, size.height * 0.94f)
+                    cubicTo(
+                        size.width * 0.38f, size.height * 0.76f,
+                        size.width * 0.14f, size.height * 0.52f,
+                        size.width * 0.14f, size.height * 0.37f
+                    )
+                    cubicTo(
+                        size.width * 0.14f, size.height * 0.16f,
+                        size.width * 0.31f, size.height * 0.06f,
+                        size.width * 0.5f, size.height * 0.06f
+                    )
+                    cubicTo(
+                        size.width * 0.69f, size.height * 0.06f,
+                        size.width * 0.86f, size.height * 0.16f,
+                        size.width * 0.86f, size.height * 0.37f
+                    )
+                    cubicTo(
+                        size.width * 0.86f, size.height * 0.52f,
+                        size.width * 0.62f, size.height * 0.76f,
+                        size.width * 0.5f, size.height * 0.94f
+                    )
+                }
+                drawPath(
+                    path = pin,
+                    color = color,
+                    style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+                )
+                drawCircle(
+                    color = color,
+                    radius = size.minDimension * 0.095f,
+                    center = Offset(size.width * 0.5f, size.height * 0.36f),
+                    style = Stroke(width = strokeWidth)
+                )
+            } else {
+                drawCircle(
+                    color = color,
+                    radius = size.minDimension * 0.095f,
+                    center = Offset(size.width * 0.58f, size.height * 0.16f)
+                )
+                drawLine(
+                    color,
+                    Offset(size.width * 0.54f, size.height * 0.29f),
+                    Offset(size.width * 0.42f, size.height * 0.57f),
+                    strokeWidth,
+                    cap = StrokeCap.Round
+                )
+                drawLine(
+                    color,
+                    Offset(size.width * 0.5f, size.height * 0.36f),
+                    Offset(size.width * 0.77f, size.height * 0.45f),
+                    strokeWidth,
+                    cap = StrokeCap.Round
+                )
+                drawLine(
+                    color,
+                    Offset(size.width * 0.46f, size.height * 0.43f),
+                    Offset(size.width * 0.21f, size.height * 0.51f),
+                    strokeWidth,
+                    cap = StrokeCap.Round
+                )
+                drawLine(
+                    color,
+                    Offset(size.width * 0.42f, size.height * 0.57f),
+                    Offset(size.width * 0.69f, size.height * 0.78f),
+                    strokeWidth,
+                    cap = StrokeCap.Round
+                )
+                drawLine(
+                    color,
+                    Offset(size.width * 0.42f, size.height * 0.57f),
+                    Offset(size.width * 0.24f, size.height * 0.89f),
+                    strokeWidth,
+                    cap = StrokeCap.Round
+                )
+            }
+        }
+        Text(
+            text = text,
+            color = Color(0xFF393E46),
+            fontSize = 14.sp,
+            lineHeight = 20.sp
+        )
     }
 }
 
