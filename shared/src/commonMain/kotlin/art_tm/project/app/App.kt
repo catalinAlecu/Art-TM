@@ -54,6 +54,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -84,7 +86,19 @@ private sealed interface ArtworkDetailsState {
 private enum class AppTab {
     Home,
     Map,
+    Routes,
     Favorites
+}
+
+private object AppPalette {
+    val stucco = Color(0xFFF3E9D7)
+    val iron = Color(0xFF2B2A33)
+    val bega = Color(0xFF2E7D7A)
+    val park = Color(0xFF5A7D3F)
+    val tile = Color(0xFFC94B25)
+    val red1989 = Color(0xFFA8232F)
+    val baroqueYellow = Color(0xFFE9B949)
+    val secessionPink = Color(0xFFE3A8A0)
 }
 
 @Composable
@@ -94,6 +108,8 @@ fun App() {
     var detailsState by remember { mutableStateOf<ArtworkDetailsState>(ArtworkDetailsState.Loading) }
     var galleryImagePaths by remember { mutableStateOf<List<String>>(emptyList()) }
     var selectedTab by remember { mutableStateOf(AppTab.Home) }
+    var selectedRoute by remember { mutableStateOf<Route?>(null) }
+    var areRoutesLoading by remember { mutableStateOf(true) }
     var favoriteIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     val retryRequests = remember { Channel<Unit>(Channel.CONFLATED) }
     val repository = remember {
@@ -125,6 +141,10 @@ fun App() {
         }
     }
 
+    LaunchedEffect(Unit) {
+        areRoutesLoading = false
+    }
+
     LaunchedEffect(selectedArtwork?.id) {
         val selectedId = selectedArtwork?.id ?: return@LaunchedEffect
         detailsState = ArtworkDetailsState.Loading
@@ -141,23 +161,27 @@ fun App() {
     }
 
     val appColorScheme = lightColorScheme(
-        primary = Color(0xFF393E46),
-        onPrimary = Color(0xFFF7F7F7),
-        primaryContainer = Color(0xFF929AAB),
-        onPrimaryContainer = Color(0xFF393E46),
-        secondary = Color(0xFF929AAB),
-        onSecondary = Color(0xFF393E46),
-        secondaryContainer = Color(0xFFEEEEEE),
-        onSecondaryContainer = Color(0xFF393E46),
-        tertiary = Color(0xFF929AAB),
-        onTertiary = Color(0xFFF7F7F7),
-        background = Color(0xFFF7F7F7),
-        onBackground = Color(0xFF393E46),
-        surface = Color(0xFFF7F7F7),
-        onSurface = Color(0xFF393E46),
-        surfaceVariant = Color(0xFFEEEEEE),
-        onSurfaceVariant = Color(0xFF393E46),
-        outline = Color(0xFF929AAB)
+        primary = AppPalette.tile,
+        onPrimary = Color.White,
+        primaryContainer = AppPalette.park,
+        onPrimaryContainer = Color.White,
+        secondary = AppPalette.bega,
+        onSecondary = Color.White,
+        secondaryContainer = AppPalette.baroqueYellow,
+        onSecondaryContainer = AppPalette.iron,
+        tertiary = AppPalette.park,
+        onTertiary = Color.White,
+        tertiaryContainer = AppPalette.secessionPink,
+        onTertiaryContainer = AppPalette.iron,
+        error = AppPalette.red1989,
+        onError = Color.White,
+        background = AppPalette.stucco,
+        onBackground = AppPalette.iron,
+        surface = AppPalette.stucco,
+        onSurface = AppPalette.iron,
+        surfaceVariant = Color.White,
+        onSurfaceVariant = AppPalette.iron.copy(alpha = 0.72f),
+        outline = AppPalette.iron.copy(alpha = 0.2f)
     )
 
     MaterialTheme(colorScheme = appColorScheme) {
@@ -167,7 +191,13 @@ fun App() {
         ) {
             val selected = selectedArtwork
             if (selected == null) {
-                when (val currentState = state) {
+                val route = selectedRoute
+                if (route != null) {
+                    RouteDetailsPlaceholderScreen(
+                        route = route,
+                        onBack = { selectedRoute = null }
+                    )
+                } else when (val currentState = state) {
                     NearbyArtworksState.Loading -> {
                         Box(
                             modifier = Modifier
@@ -189,7 +219,7 @@ fun App() {
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Spacer(modifier = Modifier.weight(1f))
-                            Text(currentState.message)
+                            Text(currentState.message, color = MaterialTheme.colorScheme.error)
                             Button(onClick = { retryRequests.trySend(Unit) }) {
                                 Text("Reîncearcă")
                             }
@@ -213,6 +243,7 @@ fun App() {
                                 },
                                 onTabSelected = { selectedTab = it }
                             )
+
                             AppTab.Map -> MapScreen(
                                 artworks = currentState.artworks,
                                 repository = repository,
@@ -227,6 +258,7 @@ fun App() {
                                 },
                                 onTabSelected = { selectedTab = it }
                             )
+
                             AppTab.Favorites -> FavoritesScreen(
                                 artworks = currentState.artworks.filter { it.id in favoriteIds },
                                 repository = repository,
@@ -241,6 +273,24 @@ fun App() {
                                 },
                                 onTabSelected = { selectedTab = it }
                             )
+
+                            AppTab.Routes -> Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .background(MaterialTheme.colorScheme.background)
+                                    .safeDrawingPadding()
+                            ) {
+                                RoutesScreen(
+                                    routes = sampleRoutes,
+                                    isLoading = areRoutesLoading,
+                                    onRouteSelected = { selectedRoute = it },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                BottomNavigation(
+                                    selectedTab = AppTab.Routes,
+                                    onTabSelected = { selectedTab = it }
+                                )
+                            }
                         }
                     }
                 }
@@ -278,8 +328,8 @@ private fun HomeScreen(
     var searchQuery by remember { mutableStateOf("") }
     val filteredArtworks = artworks.filter { artwork ->
         searchQuery.isBlank() ||
-            artwork.title.contains(searchQuery, ignoreCase = true) ||
-            (artwork.artist?.contains(searchQuery, ignoreCase = true) == true)
+                artwork.title.contains(searchQuery, ignoreCase = true) ||
+                (artwork.artist?.contains(searchQuery, ignoreCase = true) == true)
     }
 
     Column(
@@ -307,7 +357,7 @@ private fun HomeScreen(
                         Text(
                             text = "Bună!",
                             style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary
+                            color = MaterialTheme.colorScheme.secondary
                         )
                         Text(
                             text = "Descoperă arta locală",
@@ -446,6 +496,7 @@ private fun FeaturedArtworkCard(
                             Text(
                                 text = "${artwork.artist ?: "Artist necunoscut"} · ${formatDistance(artwork.distanceMeters)}",
                                 style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.secondary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -453,7 +504,11 @@ private fun FeaturedArtworkCard(
                         TextButton(onClick = {
                             onFavoriteChanged(artwork.id, !isFavorite)
                         }) {
-                            Text(if (isFavorite) "♥" else "♡")
+                            Text(
+                                text = if (isFavorite) "♥" else "♡",
+                                color = if (isFavorite) MaterialTheme.colorScheme.error
+                                else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }
@@ -519,20 +574,29 @@ private fun ArtworkListCard(
                 Text(
                     text = artwork.artist ?: "Artist necunoscut",
                     style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.secondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = formatDistance(artwork.distanceMeters),
                     style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(MaterialTheme.colorScheme.secondaryContainer)
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
                 )
             }
 
             TextButton(onClick = {
                 onFavoriteChanged(artwork.id, !isFavorite)
             }) {
-                Text(if (isFavorite) "♥" else "♡")
+                Text(
+                    text = if (isFavorite) "♥" else "♡",
+                    color = if (isFavorite) MaterialTheme.colorScheme.error
+                    else MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
     }
@@ -552,28 +616,154 @@ private fun BottomNavigation(
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 24.dp),
+                .padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.SpaceAround,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = "Acasă",
-                color = if (selectedTab == AppTab.Home) MaterialTheme.colorScheme.primary
-                else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.clickable { onTabSelected(AppTab.Home) }
-            )
-            Text(
-                text = "Hartă",
-                color = if (selectedTab == AppTab.Map) MaterialTheme.colorScheme.primary
-                else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.clickable { onTabSelected(AppTab.Map) }
-            )
-            Text(
-                text = "Favorite",
-                color = if (selectedTab == AppTab.Favorites) MaterialTheme.colorScheme.primary
-                else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.clickable { onTabSelected(AppTab.Favorites) }
-            )
+            BottomNavigationItem("Listă", AppTab.Home, selectedTab, onTabSelected)
+            BottomNavigationItem("Hartă", AppTab.Map, selectedTab, onTabSelected)
+            BottomNavigationItem("Trasee", AppTab.Routes, selectedTab, onTabSelected)
+            BottomNavigationItem("Favorite", AppTab.Favorites, selectedTab, onTabSelected)
+        }
+    }
+}
+
+@Composable
+private fun BottomNavigationItem(
+    label: String,
+    tab: AppTab,
+    selectedTab: AppTab,
+    onTabSelected: (AppTab) -> Unit
+) {
+    val isSelected = selectedTab == tab
+    val tint = if (isSelected) {
+        MaterialTheme.colorScheme.secondary
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Box(
+        modifier = Modifier
+            .size(48.dp)
+            .clickable { onTabSelected(tab) }
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(modifier = Modifier.size(24.dp)) {
+            val strokeWidth = 1.8.dp.toPx()
+            val stroke = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+            when (tab) {
+                AppTab.Home -> {
+                    for (row in 0..2) {
+                        val y = size.height * (0.28f + row * 0.25f)
+                        drawCircle(
+                            color = tint,
+                            radius = strokeWidth * 0.65f,
+                            center = Offset(size.width * 0.18f, y)
+                        )
+                        drawLine(
+                            color = tint,
+                            start = Offset(size.width * 0.38f, y),
+                            end = Offset(size.width * 0.84f, y),
+                            strokeWidth = strokeWidth,
+                            cap = StrokeCap.Round
+                        )
+                    }
+                }
+
+                AppTab.Map -> {
+                    val map = Path().apply {
+                        moveTo(size.width * 0.12f, size.height * 0.2f)
+                        lineTo(size.width * 0.39f, size.height * 0.1f)
+                        lineTo(size.width * 0.65f, size.height * 0.2f)
+                        lineTo(size.width * 0.88f, size.height * 0.1f)
+                        lineTo(size.width * 0.88f, size.height * 0.8f)
+                        lineTo(size.width * 0.65f, size.height * 0.9f)
+                        lineTo(size.width * 0.39f, size.height * 0.8f)
+                        lineTo(size.width * 0.12f, size.height * 0.9f)
+                        close()
+                    }
+                    drawPath(map, tint, style = stroke)
+                    drawLine(
+                        tint,
+                        Offset(size.width * 0.39f, size.height * 0.1f),
+                        Offset(size.width * 0.39f, size.height * 0.8f),
+                        strokeWidth
+                    )
+                    drawLine(
+                        tint,
+                        Offset(size.width * 0.65f, size.height * 0.2f),
+                        Offset(size.width * 0.65f, size.height * 0.9f),
+                        strokeWidth
+                    )
+                }
+
+                AppTab.Routes -> {
+                    val route = Path().apply {
+                        moveTo(size.width * 0.2f, size.height * 0.76f)
+                        cubicTo(
+                            size.width * 0.38f, size.height * 0.76f,
+                            size.width * 0.33f, size.height * 0.27f,
+                            size.width * 0.55f, size.height * 0.27f
+                        )
+                        cubicTo(
+                            size.width * 0.76f, size.height * 0.27f,
+                            size.width * 0.6f, size.height * 0.73f,
+                            size.width * 0.82f, size.height * 0.73f
+                        )
+                    }
+                    drawPath(route, tint, style = stroke)
+                    drawCircle(
+                        tint,
+                        radius = strokeWidth * 1.15f,
+                        center = Offset(size.width * 0.2f, size.height * 0.76f)
+                    )
+                    drawCircle(
+                        tint,
+                        radius = strokeWidth * 1.15f,
+                        center = Offset(size.width * 0.82f, size.height * 0.73f)
+                    )
+                }
+
+                AppTab.Favorites -> {
+                    val heart = Path().apply {
+                        moveTo(size.width * 0.5f, size.height * 0.86f)
+                        cubicTo(
+                            size.width * 0.4f,
+                            size.height * 0.76f,
+                            size.width * 0.12f,
+                            size.height * 0.53f,
+                            size.width * 0.12f,
+                            size.height * 0.34f
+                        )
+                        cubicTo(
+                            size.width * 0.12f,
+                            size.height * 0.12f,
+                            size.width * 0.4f,
+                            size.height * 0.08f,
+                            size.width * 0.5f,
+                            size.height * 0.3f
+                        )
+                        cubicTo(
+                            size.width * 0.6f,
+                            size.height * 0.08f,
+                            size.width * 0.88f,
+                            size.height * 0.12f,
+                            size.width * 0.88f,
+                            size.height * 0.34f
+                        )
+                        cubicTo(
+                            size.width * 0.88f,
+                            size.height * 0.53f,
+                            size.width * 0.6f,
+                            size.height * 0.76f,
+                            size.width * 0.5f,
+                            size.height * 0.86f
+                        )
+                        close()
+                    }
+                    drawPath(heart, tint, style = stroke)
+                }
+            }
         }
     }
 }
@@ -599,14 +789,14 @@ private fun ArtworkDetailsScreen(
             .fillMaxSize()
             .statusBarsPadding()
             .verticalScroll(rememberScrollState())
-            .background(Color.White)
+            .background(MaterialTheme.colorScheme.surface)
     ) {
         if (imageUrls.isNotEmpty()) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(460.dp)
-                    .background(Color(0xFF1C1C1E))
+                    .background(AppPalette.iron)
             ) {
                 HorizontalPager(
                     state = pagerState,
@@ -746,7 +936,7 @@ private fun ArtworkDetailsScreen(
                 .fillMaxWidth()
                 .offset(y = if (imageUrls.isNotEmpty()) (-24).dp else 0.dp),
             shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-            color = Color.White
+            color = MaterialTheme.colorScheme.surface
         ) {
             Column(
                 modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 32.dp),
@@ -755,14 +945,14 @@ private fun ArtworkDetailsScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         text = artwork?.title ?: selectedArtwork.title,
-                        color = Color(0xFF25282D),
+                        color = MaterialTheme.colorScheme.onSurface,
                         fontSize = 28.sp,
                         fontWeight = FontWeight.Bold,
                         lineHeight = 34.sp
                     )
                     Text(
                         text = artwork?.artist ?: selectedArtwork.artist ?: "Artist necunoscut",
-                        color = Color(0xFF737780),
+                        color = MaterialTheme.colorScheme.secondary,
                         fontSize = 17.sp
                     )
                 }
@@ -771,7 +961,7 @@ private fun ArtworkDetailsScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
-                        .background(Color(0xFFF2F3F5))
+                        .background(MaterialTheme.colorScheme.secondaryContainer)
                         .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
@@ -779,6 +969,14 @@ private fun ArtworkDetailsScreen(
                         icon = DetailInfoIcon.Location,
                         text = artwork?.address ?: selectedArtwork.address ?: "Adresă indisponibilă"
                     )
+                    artwork?.publicTransport
+                        ?.takeIf { it.isNotBlank() }
+                        ?.let { publicTransport ->
+                            DetailInfoRow(
+                                icon = DetailInfoIcon.PublicTransport,
+                                text = "Transport public: $publicTransport"
+                            )
+                        }
                     DetailInfoRow(
                         icon = DetailInfoIcon.Direction,
                         text = formatDistance(selectedArtwork.distanceMeters)
@@ -787,12 +985,12 @@ private fun ArtworkDetailsScreen(
 
                 HorizontalDivider(
                     modifier = Modifier.padding(vertical = 2.dp),
-                    color = Color(0xFFE5E6E8)
+                    color = MaterialTheme.colorScheme.onSecondaryContainer
                 )
 
                 Text(
                     text = "Despre lucrare",
-                    color = Color(0xFF737780),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Medium
                 )
@@ -800,13 +998,14 @@ private fun ArtworkDetailsScreen(
                     ArtworkDetailsState.Loading -> CircularProgressIndicator()
                     is ArtworkDetailsState.Error -> Text(
                         text = detailsState.message,
-                        color = Color(0xFF393E46),
+                        color = MaterialTheme.colorScheme.onSurface,
                         fontSize = 16.sp,
                         lineHeight = 24.sp
                     )
+
                     is ArtworkDetailsState.Success -> Text(
                         text = detailsState.artwork.description ?: "Descriere indisponibilă.",
-                        color = Color(0xFF393E46),
+                        color = MaterialTheme.colorScheme.onSurface,
                         fontSize = 16.sp,
                         lineHeight = 24.sp
                     )
@@ -869,6 +1068,11 @@ private fun DetailsActionButtons(
                 .clickable { onFavoriteClick() },
             contentAlignment = Alignment.Center
         ) {
+            val heartColor = if (isFavorite) {
+                MaterialTheme.colorScheme.error
+            } else {
+                Color.White
+            }
             Canvas(modifier = Modifier.size(18.dp)) {
                 val heart = Path().apply {
                     moveTo(size.width * 0.5f, size.height * 0.88f)
@@ -894,7 +1098,6 @@ private fun DetailsActionButtons(
                     )
                     close()
                 }
-                val heartColor = if (isFavorite) Color(0xFFFF4B5C) else Color.White
                 if (isFavorite) {
                     drawPath(path = heart, color = heartColor)
                 } else {
@@ -911,7 +1114,8 @@ private fun DetailsActionButtons(
 
 private enum class DetailInfoIcon {
     Location,
-    Direction
+    Direction,
+    PublicTransport
 }
 
 @Composable
@@ -919,95 +1123,140 @@ private fun DetailInfoRow(
     icon: DetailInfoIcon,
     text: String
 ) {
+    val color = MaterialTheme.colorScheme.onSurface
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Canvas(modifier = Modifier.size(20.dp)) {
-            val color = Color(0xFF393E46)
             val strokeWidth = 1.8.dp.toPx()
-            if (icon == DetailInfoIcon.Location) {
-                val pin = Path().apply {
-                    moveTo(size.width * 0.5f, size.height * 0.94f)
-                    cubicTo(
-                        size.width * 0.38f, size.height * 0.76f,
-                        size.width * 0.14f, size.height * 0.52f,
-                        size.width * 0.14f, size.height * 0.37f
+            when (icon) {
+                DetailInfoIcon.Location -> {
+                    val pin = Path().apply {
+                        moveTo(size.width * 0.5f, size.height * 0.94f)
+                        cubicTo(
+                            size.width * 0.38f, size.height * 0.76f,
+                            size.width * 0.14f, size.height * 0.52f,
+                            size.width * 0.14f, size.height * 0.37f
+                        )
+                        cubicTo(
+                            size.width * 0.14f, size.height * 0.16f,
+                            size.width * 0.31f, size.height * 0.06f,
+                            size.width * 0.5f, size.height * 0.06f
+                        )
+                        cubicTo(
+                            size.width * 0.69f, size.height * 0.06f,
+                            size.width * 0.86f, size.height * 0.16f,
+                            size.width * 0.86f, size.height * 0.37f
+                        )
+                        cubicTo(
+                            size.width * 0.86f, size.height * 0.52f,
+                            size.width * 0.62f, size.height * 0.76f,
+                            size.width * 0.5f, size.height * 0.94f
+                        )
+                    }
+                    drawPath(
+                        path = pin,
+                        color = color,
+                        style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
                     )
-                    cubicTo(
-                        size.width * 0.14f, size.height * 0.16f,
-                        size.width * 0.31f, size.height * 0.06f,
-                        size.width * 0.5f, size.height * 0.06f
-                    )
-                    cubicTo(
-                        size.width * 0.69f, size.height * 0.06f,
-                        size.width * 0.86f, size.height * 0.16f,
-                        size.width * 0.86f, size.height * 0.37f
-                    )
-                    cubicTo(
-                        size.width * 0.86f, size.height * 0.52f,
-                        size.width * 0.62f, size.height * 0.76f,
-                        size.width * 0.5f, size.height * 0.94f
+                    drawCircle(
+                        color = color,
+                        radius = size.minDimension * 0.095f,
+                        center = Offset(size.width * 0.5f, size.height * 0.36f),
+                        style = Stroke(width = strokeWidth)
                     )
                 }
-                drawPath(
-                    path = pin,
-                    color = color,
-                    style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
-                )
-                drawCircle(
-                    color = color,
-                    radius = size.minDimension * 0.095f,
-                    center = Offset(size.width * 0.5f, size.height * 0.36f),
-                    style = Stroke(width = strokeWidth)
-                )
-            } else {
-                drawCircle(
-                    color = color,
-                    radius = size.minDimension * 0.095f,
-                    center = Offset(size.width * 0.58f, size.height * 0.16f)
-                )
-                drawLine(
-                    color,
-                    Offset(size.width * 0.54f, size.height * 0.29f),
-                    Offset(size.width * 0.42f, size.height * 0.57f),
-                    strokeWidth,
-                    cap = StrokeCap.Round
-                )
-                drawLine(
-                    color,
-                    Offset(size.width * 0.5f, size.height * 0.36f),
-                    Offset(size.width * 0.77f, size.height * 0.45f),
-                    strokeWidth,
-                    cap = StrokeCap.Round
-                )
-                drawLine(
-                    color,
-                    Offset(size.width * 0.46f, size.height * 0.43f),
-                    Offset(size.width * 0.21f, size.height * 0.51f),
-                    strokeWidth,
-                    cap = StrokeCap.Round
-                )
-                drawLine(
-                    color,
-                    Offset(size.width * 0.42f, size.height * 0.57f),
-                    Offset(size.width * 0.69f, size.height * 0.78f),
-                    strokeWidth,
-                    cap = StrokeCap.Round
-                )
-                drawLine(
-                    color,
-                    Offset(size.width * 0.42f, size.height * 0.57f),
-                    Offset(size.width * 0.24f, size.height * 0.89f),
-                    strokeWidth,
-                    cap = StrokeCap.Round
-                )
+
+                DetailInfoIcon.Direction -> {
+                    drawCircle(
+                        color = color,
+                        radius = size.minDimension * 0.095f,
+                        center = Offset(size.width * 0.58f, size.height * 0.16f)
+                    )
+                    drawLine(
+                        color,
+                        Offset(size.width * 0.54f, size.height * 0.29f),
+                        Offset(size.width * 0.42f, size.height * 0.57f),
+                        strokeWidth,
+                        cap = StrokeCap.Round
+                    )
+                    drawLine(
+                        color,
+                        Offset(size.width * 0.5f, size.height * 0.36f),
+                        Offset(size.width * 0.77f, size.height * 0.45f),
+                        strokeWidth,
+                        cap = StrokeCap.Round
+                    )
+                    drawLine(
+                        color,
+                        Offset(size.width * 0.46f, size.height * 0.43f),
+                        Offset(size.width * 0.21f, size.height * 0.51f),
+                        strokeWidth,
+                        cap = StrokeCap.Round
+                    )
+                    drawLine(
+                        color,
+                        Offset(size.width * 0.42f, size.height * 0.57f),
+                        Offset(size.width * 0.69f, size.height * 0.78f),
+                        strokeWidth,
+                        cap = StrokeCap.Round
+                    )
+                    drawLine(
+                        color,
+                        Offset(size.width * 0.42f, size.height * 0.57f),
+                        Offset(size.width * 0.24f, size.height * 0.89f),
+                        strokeWidth,
+                        cap = StrokeCap.Round
+                    )
+                }
+
+                DetailInfoIcon.PublicTransport -> {
+                    val vehicle = Path().apply {
+                        moveTo(size.width * 0.2f, size.height * 0.72f)
+                        lineTo(size.width * 0.2f, size.height * 0.3f)
+                        cubicTo(
+                            size.width * 0.2f, size.height * 0.16f,
+                            size.width * 0.32f, size.height * 0.1f,
+                            size.width * 0.5f, size.height * 0.1f
+                        )
+                        cubicTo(
+                            size.width * 0.68f, size.height * 0.1f,
+                            size.width * 0.8f, size.height * 0.16f,
+                            size.width * 0.8f, size.height * 0.3f
+                        )
+                        lineTo(size.width * 0.8f, size.height * 0.72f)
+                        close()
+                    }
+                    drawPath(
+                        path = vehicle,
+                        color = color,
+                        style = Stroke(width = strokeWidth, cap = StrokeCap.Round)
+                    )
+                    drawLine(
+                        color,
+                        Offset(size.width * 0.22f, size.height * 0.48f),
+                        Offset(size.width * 0.78f, size.height * 0.48f),
+                        strokeWidth,
+                        cap = StrokeCap.Round
+                    )
+                    drawCircle(
+                        color = color,
+                        radius = strokeWidth * 1.1f,
+                        center = Offset(size.width * 0.34f, size.height * 0.64f)
+                    )
+                    drawCircle(
+                        color = color,
+                        radius = strokeWidth * 1.1f,
+                        center = Offset(size.width * 0.66f, size.height * 0.64f)
+                    )
+                }
             }
         }
         Text(
             text = text,
-            color = Color(0xFF393E46),
+            color = MaterialTheme.colorScheme.onSurface,
             fontSize = 14.sp,
             lineHeight = 20.sp
         )
